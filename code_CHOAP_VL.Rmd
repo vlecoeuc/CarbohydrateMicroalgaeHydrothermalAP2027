@@ -1,0 +1,1139 @@
+---
+title: "planscreening_juillet2026"
+author: "VL"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    df_print: paged
+---
+
+Packages loading
+```{r setup, include=FALSE}
+# install.packages("tinytex")
+# tinytex::install_tinytex()
+
+knitr::opts_chunk$set(
+  dev = "png",
+  dpi = 300
+)
+
+
+knitr::opts_chunk$set(echo = FALSE)
+#install.packages("Rtools")
+#install.packages("vroom")
+#install.packages("ggplot2")
+#install.packages("tidyverse")
+#install.packages("palmerpenguins")
+#install.packages("ggthemes")
+#install.packages("styler")
+#install.packages("patchwork")
+#install.packages('latex2exp')
+#install.packages("ggpubr")
+#install.packages("kableExtra")
+#install.packages("flextable")
+
+# data Experimentulation and plots:
+library("tidyverse")  # dplyr, purrr, ggplot2, readr, tidyr, stringr...
+library(ggh4x) # graph facettes
+  # included in tidyverse:
+  #library("dplyr")
+  #library("ggplot2")
+library("vroom")
+library(gt)          # tableaux gt (tab_spanner, tab_style, sub_missing...)
+  #library("purrr")
+
+# library("ggthemes")
+# 
+# 
+# library("broom")
+# library(minpack.lm)
+# library('latex2exp')
+# library(ggpubr)
+# library(kableExtra)
+# library(ggtext)
+# library(flextable)
+# library(gt)
+# library("patchwork")
+# library("styler")
+# 
+# 
+# library(rstatix)
+
+
+#library(plotly)
+```
+
+## Loaddata
+
+Load dataset 
+
+```{r loadfile, echo = FALSE, include=FALSE}
+
+#Create folder for figures storage
+cheminacces_figures <- "figs"
+
+if (!dir.exists(cheminacces_figures)) {
+  dir.create(cheminacces_figures, recursive = TRUE)
+}
+
+#Load dataset
+#pathglobaldata<-choose.files(caption = "Select the global datafile", multi = FALSE)
+pathglobaldata <- "dataset_CHOAP_VLter.csv"
+rawdata<-vroom(pathglobaldata, skip_empty_rows = TRUE, locale= locale(decimal_mark = ","))
+
+
+# First data modification, create column for strain, rename replicates DEF -> ABC,
+# assign control and AP media to factors
+globalDATA <- rawdata |> 
+  filter(!is.na(CultureID)) |> 
+  mutate(strain = case_when(
+    grepl("924", CultureID) ~ "CV 924",
+    grepl("2152", CultureID) ~ "PK 2152",
+    grepl("251", CultureID) ~ "PK 251"
+  ),
+  CultureID = CultureID |>        
+    str_replace("D$", "A") |>               # D → A
+    str_replace("E$", "B") |>               # E → B
+    str_replace("F$", "C")                  # F → C
+  ) |> 
+  mutate(Media = case_when(Media == "AP" ~ "1% AP",
+                           Media == "CTRL" ~ "Control",
+                           TRUE ~ Media),
+         Media = factor(Media, levels = c("Control","1% AP")),
+         CO2_replete = case_when(Experiment == "Main" ~ "0.5",
+                           Experiment == "Validation" ~ "2",
+                           TRUE ~ Media)) |> 
+  filter(CO2_replete == 0.5) # Select the data from main or Validation experiment
+```
+
+
+
+
+Set the default settings for common plots
+```{r commonplot, echo = FALSE}
+largeurfig = 6.3   # largeur utile d'une page A4 avec marges ~2.5cm
+hauteurfig = 4      # ratio ~3:2, plus lisible qu'un format très étiré 15:6
+
+knitr::opts_chunk$set(
+  echo = FALSE,
+  fig.width  = largeurfig,   # 7 + 6
+  fig.height = hauteurfig,     # 5 + 4,
+  out.width  = "100%"   # important : force le rendu à occuper toute la largeur du texte, sans redimensionnement supplémentaire
+
+)
+  
+font_size = 9
+theme_VL = theme_classic()+
+  theme(
+    text = element_text(size = font_size),
+    axis.title = element_text(size = font_size+3, face = "bold"),
+    axis.text = element_text(size = font_size+2, color = "black"),
+    legend.title = element_text(size = font_size+3, face = "bold"),
+    legend.text = element_text(size = font_size+2),
+    panel.grid.minor = element_blank(),
+    strip.background = element_rect(fill = "white", color = "black"),
+    strip.text = element_text(size = font_size, face = "bold"),
+    #panel.spacing.x = unit(1.5, "lines")    # <- espace davantage les panneaux
+  ) 
+
+# Épaisseur par défaut des lignes et points pour tous les geom_line()/geom_point() suivants
+update_geom_defaults("line",  list(linewidth = 1))
+update_geom_defaults("point", list(size = 2))
+# 
+# commonplot <- function(data){
+#   return(
+#     data |> 
+#       mutate(Media = case_when(Media == "AP" ~ "1% AP",
+#                                    Media == "CTRL" ~ "Control",
+#                                    TRUE ~ Media),
+#              Media = factor(Media, levels = c("Control","1% AP")),  #Pour inverser l'order dans le display, comme ça c'est le AP qui est plus visible) 
+#              ) |>
+#       ggplot(mapping = aes(x = dt, y = mean, color = Media, shape = Media)) +
+#       geom_line() +
+#       geom_point() +
+#       geom_errorbar(aes(ymin = mean - sd, ymax = mean + sd), width = 6) +
+#       theme_VL +
+#       scale_color_manual(values = c("#D55E00", "#0072B2"))+
+#       scale_shape_manual(values = c(16, 17)) 
+#   )
+# }
+# 
+# themed_wrapped_plot <- function(plots, ncol = 2, BR = TRUE){
+#   wrap_plots(plots, ncol = ncol, byrow = BR) +
+#     plot_layout(guides = "collect") & 
+#     theme(plot.title = ggtext::element_markdown(hjust = 0),
+#           legend.position = "bottom",
+#           strip.text.x = element_text(
+#             size = font_size, face = "bold"
+#           ),
+#           strip.text.y = element_text(
+#             size = font_size, face = "bold"),
+#           legend.title = element_text(size = font_size, face = "bold"),
+#           title.position = "right",
+#           legend.text = element_text(size = font_size-1))
+#   
+# }
+# 
+# commonplot3 <- function(data){
+#   return(
+#     ggplot(data, mapping = aes(x = dt, y = mean, color = Experiment, shape = Experiment)) +
+#       geom_line() +
+#       geom_point()+
+#       scale_x_continuous(breaks = 24*seq(1, day_duration, by = 4)) +
+#       geom_errorbar(aes(ymin = mean - sd,ymax = mean + sd), width = 3) +
+#       facet_grid(strain ~ Media) +
+#       #scale_y_log10() +
+#       theme_VL+
+#       scale_color_brewer(palette = "Dark2") #Set2, daltonien friendly
+#   )}
+#   
+# commonplot3freey <- function(data){
+#   return(
+#     ggplot(data, mapping = aes(x = dt, y = mean, color = Experiment, shape = Experiment)) +
+#       geom_line() +
+#       geom_point()+
+#       scale_x_continuous(breaks = 24*seq(1, day_duration, by = 4)) +
+#       geom_errorbar(aes(ymin = mean - sd,ymax = mean + sd), width = 3) +
+#       facet_grid(strain ~ Media, scales = "free_y") +
+#       #scale_y_log10() +
+#       theme_VL+
+#       scale_color_brewer(palette = "Dark2") #Set2, daltonien friendly
+#   )
+#     # geom_vline(
+#     #   data = tacc_df,
+#     #   aes(xintercept = xintercept, color = Experiment),
+#     #   linetype = "dashed",
+#     #   linewidth = 1,
+#     #   inherit.aes = FALSE
+#     #)
+# }
+
+
+
+taccI <- 244
+tendI <- 292
+
+# Fonction pour les annotations communes
+add_annotations <- function(p, data, 
+                            x_Nplus = 200, x_Nminus = 280, 
+                             x_CO2low = 140, x_CO2high = 250,
+                             x_vline = 172, rect_xmin = 240, rect_xmax = 260) {
+  
+  # Calcul du y max dans les données du plot (pas global)
+  y_max <- max(data$mean + data$sd, na.rm = TRUE)
+  
+  p +
+    geom_vline(xintercept = 240, color = "blue", 
+               linetype = "dashed", linewidth = 1) +
+    # annotate("rect",
+    #   xmin = rect_xmin, xmax = rect_xmax,
+    #   ymin = -Inf,      ymax = Inf,
+    #   fill = "blue", alpha = 0.2
+    # ) +
+    geom_vline(xintercept = x_vline, color = "red", 
+               linetype = "dashed", linewidth = 1) 
+}
+```
+
+# M&M
+
+
+## Inoc condition
+
+# Results
+
+## Biomass growth on nutrients
+
+Fair growth in every condition, we note less production under AP
+
+OK l'inflexion au moment de N- CO2 à expliquer
+
+
+
+
+
+```{r growth}
+
+
+
+
+
+# add_annotations2 <- function(p, data, x_Nminus = 300, 
+#                              x_CO2low = 80, x_vline = 172, rect_xmin = 240, rect_xmax = 260) {
+#   
+#   label_pos <- data |> 
+#     group_by(type, strain) |> 
+#     summarise(y_max = max(mean + sd, na.rm = TRUE), .groups = "drop") |> 
+#     mutate(
+#       x_Nminus = x_Nminus,
+#       x_CO2low = x_CO2low,
+#       y_Nminus  = y_max * 0.20,
+#       y_CO2low  = y_max * 0.40
+#     )
+#   
+#   minnv <- min(data[data$type == "Cell\n concentration", ]$mean, na.rm = TRUE)
+#   
+#   # data.frame dédié pour le rectangle : ymin dépend de l'échelle du panneau
+#   rect_pos <- data |> 
+#     ungroup() |>  
+#     distinct(type, strain) |> 
+#     mutate(
+#       rect_ymin = ifelse(type == "Cell\n concentration", minnv, -Inf),  # évite log(-Inf)
+#       rect_ymax = Inf
+#     )
+#   
+#   p +
+#     geom_vline(xintercept = 240, color = "blue", 
+#                linetype = "dashed", linewidth = 1) +
+#     geom_vline(xintercept = x_vline, color = "red", 
+#                linetype = "dashed", linewidth = 1) 
+#     # geom_text(
+#     #   data = label_pos, inherit.aes = FALSE,
+#     #   aes(x = x_Nminus, y = y_Nminus, label = "N-"),
+#     #   size = font_size / 2.845, color = "blue"
+#     # ) +
+#     # geom_text(
+#     #   data = label_pos, inherit.aes = FALSE,
+#     #   aes(x = x_CO2low, y = y_CO2low, label = "Low CO2"),
+#     #   size = font_size / 2.845, color = "red"
+#     # )
+# }
+
+
+toplot <- globalDATA |> 
+  select(dt, strain, Media, nv_cellpermL, dw_avg_gL, Nitrate_mgL) |> 
+  pivot_longer(c(nv_cellpermL, dw_avg_gL, Nitrate_mgL), names_to = "type", values_to = "val") |> 
+  mutate(
+  type = recode(
+    type,
+    nv_cellpermL = "Cell\n concentration",
+    dw_avg_gL = "Dry weight",
+    Nitrate_mgL = "Nitrate"
+  )
+) |>
+  group_by(dt, strain, type, Media) |> 
+  summarise(
+    mean = mean(val, na.rm= TRUE),
+    sd = sd(val, na.rm = TRUE)
+  ) |> 
+  filter(mean > -0.1 ) 
+  
+big <- add_annotations(ggplot(toplot, aes(x = dt, y = mean, color = Media))+
+  geom_point()+
+  geom_errorbar(aes(
+      ymin = pmax(mean - sd, 1e-6),   # <- évite les valeurs ≤ 0 en log
+      ymax = mean + sd
+    )) +
+  geom_line()+
+  facet_grid2(
+  type ~ strain,
+  scales = "free_y",
+  switch = "y",
+  labeller = labeller(
+    type = c(
+      "Cell\n concentration" = "Cell concentration\n[cells/mL]",
+      "Dry weight" = "Dry weight\n[g/L]",
+      "Nitrate" = "Nitrate\n[mg/L]"
+    )
+  )
+)+
+  facetted_pos_scales(
+      y = list(
+        scale_y_log10(),        # Cell concentration -> log
+        NULL,                   # Dry weight -> échelle par défaut
+        NULL                    # Nitrate -> échelle par défaut
+      )
+  ) +
+  theme(
+    strip.text = element_text(size = 8)
+  )+
+  scale_color_manual(values = c("#D55E00", "#0072B2"))+
+  labs(y = NULL)+
+  theme_VL ,
+toplot)+ 
+  labs(x = "Culture time")
+
+big
+
+
+
+ggsave(file.path(cheminacces_figures,"growth.png"), plot = big, width = 6.3, height = 0.8*6.3, dpi = 300) 
+```
+
+
+
+
+
+## AP induces stress (QY)
+
+Amene aussi le stress de carence
+
+```{r QY}
+
+QYdraw <- function(data){
+  return(
+    data |> 
+      ggplot(mapping = aes(x = dt, y = mean, color = Media)) +
+      geom_line() +
+      geom_point() +
+      scale_color_manual(values = c("#D55E00", "#0072B2"))+
+      geom_errorbar(aes(ymin = mean - sd, ymax = mean + sd), width = 6) +
+      theme_VL +
+      scale_shape_manual(values = c(16, 17)) + # Different shapes for readability
+      labs(color = "Media")+
+      facet_wrap(strain ~ .)
+  )
+}
+
+
+
+QY_data <- globalDATA |>
+  filter(!is.na(QY)) |>
+  group_by(dt, strain, Media) |>
+  summarise(mean = mean(QY,  na.rm = TRUE),
+            sd   = sd(QY,    na.rm = TRUE),
+            .groups = "drop")
+
+gQY <- add_annotations(
+  QYdraw(QY_data) + labs(x = "Culture time", y = "QY [-]"),
+  QY_data
+)
+
+gQY
+
+
+ggsave(file.path(cheminacces_figures,"QY.png"), plot = gQY, width = largeurfig, height = 0.66*hauteurfig, dpi = 300)
+```
+
+##nv for sup mat
+
+```{r}
+dm_data <- globalDATA |>
+  filter(!is.na(dmoy_um)) |>
+  group_by(dt, strain, Media) |>
+  summarise(mean = mean(dmoy_um,  na.rm = TRUE),
+            sd   = sd(dmoy_um,    na.rm = TRUE),
+            .groups = "drop")
+
+gdm <- add_annotations(
+  QYdraw(dm_data) + 
+    labs(x = "Culture time", y = "Cell diameter [cell/mL]"),
+  QY_data
+)
+
+gdm
+
+
+ggsave(file.path(cheminacces_figures,"dm.png"), plot = gdm, width = largeurfig, height = 0.66*hauteurfig, dpi = 300)
+
+
+
+globalDATA |> 
+  filter(dt > 300) |> 
+  group_by(strain, Media) |> 
+  summarise(meanNV = mean(nv_cellpermL, na.rm=TRUE),
+          sdNV   = sd(nv_cellpermL, na.rm=TRUE))
+
+df <- globalDATA |>
+  filter(dt > 300) |>
+  filter(!is.na(nv_cellpermL)) |> 
+  mutate(strain = factor(strain),
+         Media  = factor(Media)) 
+  
+  
+df_rep <- df |>
+  group_by(strain, Media, CultureID) |>
+  summarise(nv = mean(nv_cellpermL, na.rm = TRUE), 
+            dmoy = mean(dmoy_um, na.rm = TRUE), .groups = "drop") |>
+  mutate(Media = factor(Media, levels = c("Control", "1% AP")))
+
+df_rep |> count(strain, Media)   # doit afficher n = 3 partout
+
+resNV <- df_rep |>
+  group_by(strain) |>
+  summarise(
+    mean_ctrl = mean(nv[Media == "Control"]),
+    mean_AP   = mean(nv[Media == "1% AP"]),
+    fold_change = mean_AP / mean_ctrl,
+    tt      = list(t.test(log(nv) ~ Media)),
+    p       = tt[[1]]$p.value,
+    # t.test donne Control - AP sur le log : on inverse pour obtenir AP/Control
+    ci_low  = 1 / exp(tt[[1]]$conf.int[2]),
+    ci_high = 1 / exp(tt[[1]]$conf.int[1]),
+    .groups = "drop"
+  ) |>
+  select(-tt) |>
+  mutate(p_adj = p.adjust(p, method = "holm"))
+
+resNV
+
+
+resdmoy <- df_rep |>
+  group_by(strain) |>
+  summarise(
+    mean_ctrl = mean(dmoy[Media == "Control"]),
+    mean_AP   = mean(dmoy[Media == "1% AP"]),
+    relativeshrinking = 1 - mean_AP / mean_ctrl,
+    tt      = list(t.test(dmoy ~ Media)),
+    p       = tt[[1]]$p.value,
+    ci_low  = tt[[1]]$conf.int[2]/mean_ctrl,
+    ci_high = tt[[1]]$conf.int[1]/mean_ctrl,
+    .groups = "drop"
+  ) |>
+  select(-tt) |>
+  mutate(p_adj = p.adjust(p, method = "holm"))
+
+resdmoy
+
+```
+
+## Carbohydrate prod %DW vs gL
+
+CHO enrichment comparable between conditions around 50 % Le pic à CO2 ramp (CCM?)
+
+```{r hplc}
+
+
+
+HPLCgL_data <- globalDATA |>
+  filter(!is.na(HPLC_gL)) |>
+  group_by(dt, strain, Media)  |> 
+  summarise(mean = mean(HPLC_gL,  na.rm = TRUE),
+            sd   = sd(HPLC_gL,    na.rm = TRUE),
+            .groups = "drop")
+
+ghplcgl <- add_annotations(
+  QYdraw(HPLCgL_data) + labs(x = "Culture time", y = "Total sugars [g/L]"),
+  HPLCgL_data
+)
+
+ghplcgl
+
+
+
+ggsave(file.path(cheminacces_figures,"acc_CHO.png"), plot = ghplcgl, width = largeurfig, height = 0.66*hauteurfig, dpi = 300)
+```
+
+## Productivity & inhibition
+
+Table allows comparing the cultures
+
+```{r compprod}
+
+
+tabprod <- list()
+
+
+for (current in unique(globalDATA$Experiment)) {
+
+extraitExperimentI <- globalDATA |> 
+  filter(Experiment == current)
+
+
+
+tabprod[[current]] <-  extraitExperimentI |> 
+  group_by(Media) |> 
+  filter(!is.na(HPLC_gL)) |> 
+  filter((dt-taccI)**2 == min((dt-taccI)**2) | (dt-tendI)**2 == min((dt-tendI)**2)) |> 
+  mutate(stade = case_when((dt-taccI)**2 < (dt-tendI)**2 ~ "begin",
+                           .default = "end"), 
+         .before = `dt`) |> 
+  select(Experiment, CultureID, stade, Media, dt, dw_avg_gL, CHODUB_gL_Culture, HPLC_gL, strain) |> 
+  pivot_wider(names_from = stade,
+              values_from = c(dt, dw_avg_gL, CHODUB_gL_Culture, HPLC_gL)) |> 
+  mutate(
+    delta_t       = (dt_end - dt_begin)/24,         
+    prod_dw       = (dw_avg_gL_end - dw_avg_gL_begin) / delta_t,
+    prod_CHODUB   = (CHODUB_gL_Culture_end - CHODUB_gL_Culture_begin) / delta_t,
+    prod_HPLC     = (HPLC_gL_end - HPLC_gL_begin) / delta_t
+  )
+}
+
+Mprod <- bind_rows(tabprod)
+```
+
+```{r tabprod}
+
+tinhib <- Mprod |> 
+  select(CultureID, Media, prod_HPLC) |> 
+  pivot_wider(names_from = Media, values_from = c(prod_HPLC)) |> 
+  group_by(CultureID) |> 
+  mutate(inhib = 100*(`1% AP`/`Control`-1))
+
+
+
+
+# 1. Stats mean ± sd par strain, Media, timepoint
+tab_data <- merge(Mprod,tinhib)  |>
+  group_by(strain, Media) |>
+  summarise(
+    dw_begin_mean   = mean(dw_avg_gL_begin,  na.rm = TRUE),
+    dw_begin_sd     = sd(dw_avg_gL_begin,    na.rm = TRUE),
+    dw_end_mean     = mean(dw_avg_gL_end,    na.rm = TRUE),
+    dw_end_sd       = sd(dw_avg_gL_end,      na.rm = TRUE),
+    cho_begin_mean  = mean(100 * HPLC_gL_begin / dw_avg_gL_begin, na.rm = TRUE),
+    cho_begin_sd    = sd(100  * HPLC_gL_begin / dw_avg_gL_begin,  na.rm = TRUE),
+    cho_end_mean    = mean(100 * HPLC_gL_end / dw_avg_gL_end,     na.rm = TRUE),
+    cho_end_sd      = sd(100  * HPLC_gL_end / dw_avg_gL_end,      na.rm = TRUE),
+    prod_mean       = mean(prod_HPLC, na.rm = TRUE),
+    prod_sd         = sd(prod_HPLC,   na.rm = TRUE),
+    inhib_mean       = mean(inhib, na.rm = TRUE),
+    inhib_sd         = sd(inhib,   na.rm = TRUE),
+    .groups = "drop"
+  ) |>
+  mutate(
+    dw_begin  = paste0(round(dw_begin_mean,  1), " ± ", round(dw_begin_sd,  1)),
+    dw_end    = paste0(round(dw_end_mean,    1), " ± ", round(dw_end_sd,    1)),
+    cho_begin = paste0(round(cho_begin_mean, 0), " ± ", round(cho_begin_sd, 0)),
+    cho_end   = paste0(round(cho_end_mean,   0), " ± ", round(cho_end_sd,   0)),
+    prod      = paste0(round(prod_mean,      2), " ± ", round(prod_sd,      2)),
+    inhib     = paste0(round(inhib_mean,      0), " ± ", round(inhib_sd,      0))
+  )
+
+# 3. Mise en forme longue Begin/End en lignes
+tab_long <- tab_data |>
+  select(strain, Media, dw_begin, dw_end, cho_begin, cho_end, prod, inhib) |>
+  pivot_longer(
+    cols      = c(dw_begin, dw_end, cho_begin, cho_end),
+    names_to  = c("var", "timepoint"),
+    names_sep = "_(?=begin|end)"
+  ) |>
+  pivot_wider(
+    names_from  = c(Media, var),
+    values_from = value,
+    names_glue  = "{Media}_{var}"
+  ) |>
+  # Prod et inhib : une seule valeur par strain (on met sur la ligne End)
+  left_join(
+    tab_data |>
+      select(strain, Media, prod, inhib) |>
+      pivot_wider(names_from = Media, values_from = prod, names_prefix = "prod_"),
+    by = "strain"
+  ) |> 
+  mutate(inhib = inhib.y) |> 
+  mutate(
+    timepoint  = str_to_title(timepoint),
+    # Masquer prod et inhib sur la ligne Begin
+    prod_AP    = if_else(timepoint == "Begin", NA_character_, `prod_1% AP`),
+    prod_CTRL  = if_else(timepoint == "Begin", NA_character_, `prod_Control`),
+    inhib_label= if_else(timepoint == "Begin", NA_character_, inhib)
+  ) |>
+  arrange(strain, timepoint) |> # Begin avant End
+  # Supprimer les colonnes dupliquées issues des joins successifs
+  select(strain, timepoint,
+         `1% AP_dw`, `1% AP_cho`,
+         `Control_dw`, `Control_cho`,
+         `prod_1% AP`, `prod_Control`,
+         inhib_label) |>
+  # Chaque ligne doit avoir AP ET CTRL — grouper par strain + timepoint
+  group_by(strain, timepoint) |>
+  summarise(across(everything(), ~ first(na.omit(.))), .groups = "drop") |>
+  arrange(strain, timepoint)
+
+# 4. Tableau gt
+OUTPUT <- tab_long |>
+  # Réordonner les colonnes : AP_dw, CTRL_dw, AP_cho, CTRL_cho
+  select(strain, timepoint,
+         `1% AP_dw`, `1% AP_cho`,
+         `Control_dw`, `Control_cho`,
+         `prod_1% AP`, `prod_Control`,
+         inhib_label) |>
+  gt(rowname_col = "timepoint", groupname_col = "strain") |>
+  cols_label(
+    `1% AP_dw`       = "DW [g/L]",
+    `Control_dw`     = "DW [g/L]",
+    `1% AP_cho`     = "CHO [%]",
+    `Control_cho`    = "CHO [%]",
+    `prod_1% AP`     = "AP",
+    `prod_Control`   = "CTRL",
+    inhib_label = "Inhib. [%]"
+  ) |>
+  # Niveau 1 — AP / CTRL / Productivity / Inhibition
+  tab_spanner(id = "ap_span",   label = "AP",
+              columns = c(`1% AP_dw`, `1% AP_cho`))             |>
+  tab_spanner(id = "ctrl_span", label = "CTRL",
+              columns = c(`Control_dw`, `Control_cho`))         |>
+  tab_spanner(id = "prod_span", label = "Productivity [gCHO/L/d]",
+              columns = c(`prod_1% AP`, `prod_Control`))        |>
+  tab_spanner(id = "inhib_span", label = "Inhibition",
+              columns = inhib_label)                  |>
+  # Niveau 2 — Biomass / Carbohydrates par-dessus AP et CTRL
+  tab_spanner(id = "bio_span",  label = "Biomass [g/L]",
+              spanners = c("ap_span", "ctrl_span"))   |>
+  # Style groupes strain — couleur selon strain
+  tab_style(
+    style     = list(cell_fill(color = "#2C3E50"),
+                     cell_text(color = "white", weight = "bold", size = px(14))),
+    locations = cells_row_groups()
+  ) |>
+  # Ligne Begin en gris clair
+  tab_style(
+    style     = cell_fill(color = "#F8F9FA"),
+    locations = cells_body(rows = timepoint == "Begin")
+  ) |>
+  # NA en italique gris sur Begin
+  tab_style(
+    style     = cell_text(color = "grey80", style = "italic"),
+    locations = cells_body(
+      rows    = timepoint == "Begin",
+      columns = c(`prod_1% AP`, `prod_Control`, inhib_label)
+    )
+  ) |>
+  # Valeurs End en gras
+  tab_style(
+    style     = cell_text(weight = "bold"),
+    locations = cells_body(rows = timepoint == "End")
+  ) |>
+  # Inhib en couleur selon signe (négatif = rouge, positif = vert)
+  tab_style(
+    style     = cell_text(color = "#C0392B", weight = "bold"),
+    locations = cells_body(
+      rows    = timepoint == "End",
+      columns = inhib_label
+    )
+  ) |>
+  tab_style(
+    style     = cell_text(weight = "bold"),
+    locations = cells_column_spanners()
+  ) |>
+  tab_style(
+    style     = cell_text(weight = "bold"),
+    locations = cells_column_labels()
+  ) |>
+  # Ligne séparatrice entre Begin et End
+  tab_style(
+    style     = cell_borders(sides = "top", color = "#BDC3C7", weight = px(1)),
+    locations = cells_body(rows = timepoint == "End")
+  ) |>
+  cols_align(align = "center", columns = everything()) |>
+  cols_align(align = "left",   columns = everything()) |>
+  tab_options(
+    table.font.size                   = px(13),
+    table.font.names                  = "Arial",
+    column_labels.font.weight         = "bold",
+    column_labels.border.top.width    = px(2),
+    column_labels.border.top.color    = "black",
+    column_labels.border.bottom.width = px(2),
+    column_labels.border.bottom.color = "black",
+    table_body.border.bottom.width    = px(2),
+    table_body.border.bottom.color    = "black",
+    row_group.border.top.width        = px(2),
+    row_group.border.bottom.width     = px(1),
+    data_row.padding                  = px(6),
+    # Fond blanc propre pour PPT
+    table.background.color            = "white",
+    column_labels.background.color    = "white"
+  ) |>
+  # Remplacer NA par "—" pour lisibilité PPT
+  sub_missing(missing_text = "—")
+
+
+
+OUTPUT
+
+gtsave(file.path(cheminacces_figures,"prodinhib.tex"), data = OUTPUT, width = largeurfig, height = hauteurfig, dpi = 300)
+```
+
+## Carbohydrate profile & images
+
+```{r computesug}
+tabSUG <- list()
+
+timeselected = c(72,240, 336,384)
+
+
+tabSUG <-  globalDATA |> 
+  group_by(Media) |> 
+  filter(!is.na(HPLC_gL)) |> 
+  filter(dt %in% timeselected) |> 
+  mutate(GalRha = Gal_gL + Rha_gL) |> 
+  select(Experiment, CultureID, Media, dt, HPLC_gL, strain, Glu_gL, GalRha, Prot_gL, dw_avg_gL) |>
+  mutate(Others_gL = dw_avg_gL - (HPLC_gL + Prot_gL)) |> 
+  pivot_longer(c(Glu_gL, GalRha, Prot_gL, Others_gL), names_to = "Type", values_to = "VAL")
+
+
+refineSUG <- tabSUG |> 
+  mutate(percent_totCHO = 100*VAL/HPLC_gL,
+         percent_gpergDW = 100*VAL/dw_avg_gL,
+         Type = str_remove(Type, "_.*$"),
+         dt = as.factor(dt)) 
+
+
+compotime_data <- refineSUG |> 
+  group_by(dt, strain, Type, Media) |> 
+  summarise(
+    mean = mean(percent_gpergDW, na.rm = TRUE),
+    sd   = sd(percent_gpergDW,   na.rm = TRUE),
+    .groups = "drop"
+  ) |> 
+  mutate(dt = factor(dt))
+
+# valeur moyenne de dw_avg_gL par groupe (dt, strain, Media), indépendante de Type
+dw_labels <- refineSUG |> 
+  mutate(dt = factor(dt)) |> 
+  group_by(dt, strain, Media) |> 
+  summarise(dw_mean = mean(dw_avg_gL, na.rm = TRUE), .groups = "drop")
+
+# position y du label : juste au-dessus de la barre/errorbar la plus haute du groupe
+label_ypos <- compotime_data |> 
+  group_by(dt, strain, Media) |> 
+  summarise(y_top = 0.9*max(mean + sd, na.rm = TRUE), .groups = "drop")
+
+dw_labels <- dw_labels |> 
+  left_join(label_ypos, by = c("dt", "strain", "Media"))
+
+compotime <- ggplot(compotime_data, aes(x = dt, y = mean, fill = Type)) +
+  geom_col(position = position_dodge(width = 0.9)) +
+  geom_errorbar(
+    aes(ymin = mean - sd, ymax = mean + sd),
+    position = position_dodge(width = 0.9),
+    width = 0.25,
+    linewidth = 0.5
+  ) +
+  geom_text(
+    data = dw_labels, inherit.aes = FALSE,
+    aes(x = dt, y = y_top, label = paste0(round(dw_mean, 2), "\n gDW/L")),
+    vjust = -0.5, size = 3
+  ) +
+  facet_grid(strain ~ Media) +
+  scale_fill_brewer(palette = "Dark2") +
+  scale_y_continuous(
+    breaks = scales::breaks_extended(n = 5),
+    expand = expansion(mult = c(0.05, 0.30))  # ajoute de la place en haut pour le texte
+  ) + 
+  theme_VL + 
+  labs(y = "%DW", x = "Culture time")
+
+compotime
+
+ggsave(file.path(cheminacces_figures,"compo_time.png"), plot = compotime, width = largeurfig, height = 1.3*hauteurfig, dpi = 300)
+
+```
+
+
+```{r}
+compotime_data |> 
+  filter(dt == "384") |> 
+  filter(Type == "GalRha")
+
+
+
+globalDATA |> 
+  filter(dt == max(dt)) |> 
+mutate(galrha = Gal_gL + Rha_gL) |> 
+  group_by(strain, Media) |> 
+  summarize(
+    mean = mean(galrha),
+    sd = sd(galrha)
+  )
+```
+
+
+
+```{r tabsacc}
+
+# # 1. Data reshape
+# sug_table <- refineSUG |>
+#   select(-c(VAL, percent_totCHO)) |> 
+#   pivot_wider(names_from = Monosacch, values_from = percent_gpergDW) |> 
+#   group_by(strain, Media, dt) |>
+#  summarise(
+#     dw_mean      = mean(dw_avg_gL, na.rm = TRUE),
+#     dw_sd        = sd(dw_avg_gL,   na.rm = TRUE),
+#     GalRha_mean  = mean(GalRha, na.rm = TRUE),
+#     GalRha_sd    = sd(GalRha,   na.rm = TRUE),
+#     Glu_mean     = mean(Glu,    na.rm = TRUE),
+#     Glu_sd       = sd(Glu,      na.rm = TRUE),
+#     .groups = "drop"
+#   ) |>
+#   mutate(
+#     DW_label     = paste0(round(dw_mean, 2),     " ± ", round(dw_sd, 2)),
+#     GalRha_label = paste0(round(GalRha_mean, 2), " ± ", round(GalRha_sd, 2)),
+#     Glu_label    = paste0(round(Glu_mean, 2),    " ± ", round(Glu_sd, 2))
+#   ) |>
+#   select(strain, dt, Media, DW_label, GalRha_label, Glu_label) |>
+#   pivot_wider(
+#     names_from  = dt,
+#     values_from = c(DW_label,GalRha_label, Glu_label),
+#     names_glue  = "{dt}__{.value}",
+#     names_vary = "slowest"
+#   ) |>
+#   arrange(strain, Media)
+# 
+# 
+# # Colonnes par dt
+# dts      <- unique(refineSUG$dt)
+# DW_cols     <- paste0(stades, "__DW_label")
+# GalRha_cols <- paste0(stades, "__GalRha_label")
+# Glu_cols    <- paste0(stades, "__Glu_label")
+# 
+# # Labels personnalisés pour les spanners (affichage uniquement)
+# stade_labels <- c(
+#   "t0"      = "@72h",
+#   "end_dep" = "@336h"
+# )
+# 
+# # 2. Tableau gt
+# gtabsug <- sug_table |>
+#   gt(rowname_col = "Media", groupname_col = "strain") |>
+#   # Labels colonnes
+#   cols_label(
+#     .list = setNames(
+#       as.list(rep(c("DW [g/L]", "GalRha [%]", "Glu [%]"), length(stades))),
+#       c(rbind(DW_cols, GalRha_cols, Glu_cols))
+#     )
+#   ) |>
+#   # Spanners niveau 1 — un par stade
+#   purrr::reduce(
+#     stades,
+#     function(tbl, s) {
+#       tab_spanner(tbl,
+#         id      = s,
+#         label   = stade_labels[[s]],
+#         columns = c(paste0(s, "__DW_label"), paste0(s, "__GalRha_label"), paste0(s, "__Glu_label"))
+#       )
+#     },
+#     .init = _
+#   ) |>
+#   # Style groupes strain — cohérent avec OUTPUT
+#   tab_style(
+#     style     = list(cell_fill(color = "#2C3E50"),
+#                      cell_text(color = "white", weight = "bold", size = px(14))),
+#     locations = cells_row_groups()
+#   ) |>
+#   tab_style(
+#     style     = cell_text(weight = "bold"),
+#     locations = cells_column_spanners()
+#   ) |>
+#   tab_style(
+#     style     = cell_text(weight = "bold"),
+#     locations = cells_column_labels()
+#   ) |>
+#   cols_align(align = "center", columns = everything()) |>
+#   cols_align(align = "left",   columns = everything()) |>
+#   tab_options(
+#     table.font.size                   = px(13),
+#     table.font.names                  = "Arial",
+#     column_labels.font.weight         = "bold",
+#     column_labels.border.top.width    = px(2),
+#     column_labels.border.top.color    = "black",
+#     column_labels.border.bottom.width = px(2),
+#     column_labels.border.bottom.color = "black",
+#     table_body.border.bottom.width    = px(2),
+#     table_body.border.bottom.color    = "black",
+#     row_group.border.top.width        = px(2),
+#     row_group.border.bottom.width     = px(1),
+#     data_row.padding                  = px(6),
+#     # Fond blanc propre pour PPT
+#     table.background.color            = "white",
+#     column_labels.background.color    = "white"
+#   ) |>
+#   # Remplacer NA par "—" pour lisibilité PPT
+#   sub_missing(missing_text = "—")
+# 
+# gtabsug
+# 
+# gtsave(file.path(cheminacces_figures,"tab_sug.tex"), data = gtabsug, width = largeurfig, height = hauteurfig, dpi = 300)
+```
+
+En fin d'accumulation, soit glucose est majoritaire, ça signifie que la carence s'est bien passée
+
+### Curve aire
+
+```{r curveaire}
+monossa_data <- globalDATA |>
+  filter(!is.na(HPLC_gL)) |>
+  group_by(dt, strain, Media) |>
+  summarise(Glucose = mean(Glu_gL,  na.rm = TRUE),
+            TotalCHO = mean(HPLC_gL-Glu_gL,    na.rm = TRUE),
+            .groups = "drop") |> 
+  select(dt,strain,Media,Glucose,TotalCHO) |> 
+  pivot_longer(c(Glucose,TotalCHO), names_to = "TYPE", values_to = "conc_gLsusp") |> 
+   mutate(TYPE = factor(TYPE, levels = c("TotalCHO", "Glucose")))  # <- ordre voulu ici
+
+monossa <- monossa_data |> 
+  ggplot(mapping = aes(x = dt, y = conc_gLsusp, fill = TYPE, color = TYPE)) +
+  geom_area() + 
+  facet_grid(Media ~ strain)+
+  theme_VL + 
+  labs(y = "Concentration [g/L]")
+
+monossa 
+
+ggsave(file.path(cheminacces_figures,"aire_sacc.png"), plot = monossa, width = largeurfig, height = hauteurfig, dpi = 300)
+
+
+```
+
+PK 251 --\> EPS
+
+Curve avec les aires + tab
+
+Tu pourras aussi glisser le clobar des epaisseur de CW en sup mat
+
+# Discussion
+
+Limits : 1% AP ; ramp CO2 --\> present the other expe en sup mat plein de facteurs non maitrisés
+
+Importance of strain selection
+
+Variabilité au sein de la même souche
+
+Lien entre composition saccharides et tolerance AP ?
+
+The importance of quantification method (see sup mat)
+
+# Brouillon
+
+
+```{r}
+globalDATA |> 
+  filter(dt > 200) |> 
+  ggplot(mapping = aes(x = TN_gL/dw_avg_gL, y = QY, color = Media))+
+  geom_point()+
+  facet_grid(. ~ strain)+
+  theme_minimal()
+```
+
+```{r}
+
+dmoy_data <- globalDATA |>
+  filter(!is.na(dmoy_um)) |>
+  group_by(dt, strain, Media) |>
+  summarise(mean = mean(dmoy_um,  na.rm = TRUE),
+            sd   = sd(dmoy_um,    na.rm = TRUE),
+            .groups = "drop")
+
+gdmoy <- add_annotations(
+  QYdraw(dmoy_data) + labs(x = "Culture time", y = "dmoy [um]"),
+  dmoy_data
+)
+
+gdmoy
+
+
+ggsave(file.path(cheminacces_figures,"dmoy.png"), plot = gdmoy, width = largeurfig, height = 0.66*hauteurfig, dpi = 300)
+```
+## CHO quota per cell
+
+
+```{r}
+monoS <-  globalDATA |> 
+  group_by(Media) |> 
+  filter(!is.na(HPLC_gL)) |>  
+  mutate(GalRha = Gal_gL + Rha_gL) |> 
+  select(Experiment, CultureID, Media, dt, HPLC_gL, strain, Glu_gL, GalRha, nv_cellpermL, dmoy, dw_avg_gL) |>
+  pivot_longer(c(Glu_gL, GalRha), names_to = "Type", values_to = "VAL") |> 
+  mutate(surf_tot_m2perL = 10^3*10^-12 * nv_cellpermL * 4* 3.1415 *(dmoy/2)^2 )
+
+
+refinemonoS <- monoS |> 
+  mutate(quotaC_gpercell = 10^-3 * VAL/nv_cellpermL,
+         chopersurf_mgperm2 = 10^3 * VAL/surf_tot_m2perL,
+         massQ = VAL/dw_avg_gL,
+         Type = str_remove(Type, "_.*$")) 
+
+
+QC_data <- refinemonoS |> 
+  group_by(dt, strain, Type, Media) |> 
+  summarise(
+    mean = mean(quotaC_gpercell, na.rm = TRUE),
+    sd   = sd(quotaC_gpercell,   na.rm = TRUE),
+    meanD = mean(dmoy, nam.rm = TRUE),
+    .groups = "drop"
+  ) |> 
+  mutate(dt = factor(dt)) |> 
+  filter(Type == "GalRha")
+
+QC <- ggplot(QC_data, aes(x = dt, y = mean, group = Media, color = Media)) +
+  geom_line() + 
+  geom_point() +
+  geom_errorbar(
+    aes(ymin = mean - sd, ymax = mean + sd),
+    width = 0.25,
+    linewidth = 0.5
+  ) +
+  facet_grid(. ~ strain) +
+  scale_fill_brewer(palette = "Dark2") +
+  scale_y_continuous(
+    breaks = scales::breaks_extended(n = 5)
+  ) + 
+  theme_VL + 
+  labs(y = "gGALRHA/cell", x = "dt")
+
+QC
+
+mspec_data <- refinemonoS |> 
+  group_by(dt, strain, Type, Media) |> 
+  summarise(
+    mean = mean(chopersurf_mgperm2, na.rm = TRUE),
+    sd   = sd(chopersurf_mgperm2,   na.rm = TRUE),
+    meanD = mean(dmoy, nam.rm = TRUE),
+    .groups = "drop"
+  ) |> 
+  mutate(dt = factor(dt)) |> 
+  filter(Type == "GalRha")
+
+mspec <- ggplot(mspec_data, aes(x = dt, y = mean, group = Media, color = Media)) +
+  geom_line() + 
+  geom_point() +
+  geom_errorbar(
+    aes(ymin = mean - sd, ymax = mean + sd),
+    width = 0.25,
+    linewidth = 0.5
+  ) +
+  facet_grid(. ~ strain) +
+  scale_fill_brewer(palette = "Dark2") +
+  scale_y_continuous(
+    breaks = scales::breaks_extended(n = 5)
+  ) + 
+  theme_VL + 
+  labs(y = "gGALRHA/m²", x = "dt")
+
+mspec
+
+
+GalRhavsSurf <-  refinemonoS |>  
+  filter(Type == "GalRha") |> 
+  group_by(strain, Media, dt) |> 
+  summarize(
+    meanS = mean(surf_tot_m2perL),
+    meanCHO = mean(VAL)
+  ) |> 
+  ggplot(aes(x = meanS, y = meanCHO, group = Media, color = Media)) +
+  geom_line() + 
+  geom_point() +
+  facet_grid(. ~ strain) +
+  scale_fill_brewer(palette = "Dark2") +
+  scale_y_continuous(
+    breaks = scales::breaks_extended(n = 5)
+  ) + 
+  theme_VL + 
+  labs(y = "gGalRha/L", x = "m²/L")
+
+GalRhavsSurf
+
+
+GalRhavsSurf <-  refinemonoS |>  
+  filter(Type == "GalRha") |> 
+  group_by(strain, Media, dt) |> 
+  summarize(
+    meanS = mean(surf_tot_m2perL),
+    meanCHO = mean(VAL)
+  ) |> 
+  ggplot(aes(x = meanS, y = meanCHO)) +
+  geom_smooth(method = "lm") + 
+  geom_point(mapping = aes(color = strain)) +
+  scale_fill_brewer(palette = "Dark2") +
+  scale_y_continuous(
+    breaks = scales::breaks_extended(n = 5)
+  ) + 
+  theme_VL + 
+  labs(y = "gGalRha/L", x = "m²/L")
+
+GalRhavsSurf
+
+#ggsave(file.path(cheminacces_figures,"compo_time.png"), plot = compotime, width = largeurfig, height = 1.3*hauteurfig, dpi = 300)
+
+```
+
