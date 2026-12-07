@@ -113,7 +113,7 @@ plot_time_course <- function(data, y_label, params) {
     geom_errorbar(aes(ymin = mean - sd, ymax = mean + sd), width = 6) +
     scale_color_manual(values = MEDIA_COLORS) +
     facet_wrap(strain ~ .) +
-    labs(x = "Culture time", y = y_label, color = "Media") +
+    labs(x = "Culture time [h]", y = y_label, color = "Media") +
     theme_VL
   add_event_lines(p, params)
 }
@@ -202,7 +202,7 @@ analyse_experiment <- function(data, params) {
       )
     ) +
     scale_color_manual(values = MEDIA_COLORS) +
-    labs(x = "Culture time", y = NULL) +
+    labs(x = "Culture time [h]", y = NULL) +
     theme_VL
   growth_plot <- add_event_lines(growth_plot, params)
   
@@ -270,7 +270,7 @@ analyse_experiment <- function(data, params) {
       breaks = scales::breaks_extended(n = 5),
       expand = expansion(mult = c(0.05, 0.30))  # room for the dry weight labels
     ) +
-    labs(y = "%DW", x = "Culture time") +
+    labs(y = "%DW", x = "Culture time [h]") +
     theme_VL
   
   # ---------- Statistics at the cell number plateau --------------------------
